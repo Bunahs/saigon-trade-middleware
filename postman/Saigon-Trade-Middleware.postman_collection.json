@@ -1,0 +1,134 @@
+{
+  "info": {
+    "_postman_id": "7f83c6a8-20a5-4df0-83c2-39c2abf180d1",
+    "name": "Saigon Trade Middleware",
+    "description": "Local API and HubSpot webhook tests. Configure the matching Local environment. Never export real secrets.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "baseUrl", "value": "http://localhost:8080"}
+  ],
+  "item": [
+    {
+      "name": "System",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"]}
+          },
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('HTTP 200', function () { pm.response.to.have.status(200); });", "pm.test('API is healthy', function () { pm.expect(pm.response.json().status).to.eql('ok'); });"]}}]
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrl}}/ready", "host": ["{{baseUrl}}"], "path": ["ready"]}
+          },
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('HTTP 200', function () { pm.response.to.have.status(200); });", "pm.test('Database is connected', function () { pm.expect(pm.response.json().database).to.eql('connected'); });"]}}]
+        }
+      ]
+    },
+    {
+      "name": "Website / App",
+      "item": [
+        {
+          "name": "Check API Key",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "X-API-Key", "value": "{{apiKey}}"}],
+            "url": {"raw": "{{baseUrl}}/api/v1/auth/check", "host": ["{{baseUrl}}"], "path": ["api", "v1", "auth", "check"]}
+          },
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('HTTP 200', function () { pm.response.to.have.status(200); });", "pm.test('Authentication succeeded', function () { pm.expect(pm.response.json().authenticated).to.eql(true); });"]}}]
+        },
+        {
+          "name": "Create or Recover Deal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "X-API-Key", "value": "{{apiKey}}"},
+              {"key": "Idempotency-Key", "value": "{{idempotencyKey}}"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deal_name\": \"Postman Integration Test\",\n  \"firstname\": \"Postman\",\n  \"lastname\": \"Synthetic Test\",\n  \"email\": \"postman.synthetic@example.invalid\",\n  \"phone\": \"+84981234567\",\n  \"source\": \"Facebook\",\n  \"event\": \"Postman QA\",\n  \"note\": \"Synthetic Postman request; review before sending to a non-test environment.\"\n}",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {"raw": "{{baseUrl}}/api/v1/deals", "host": ["{{baseUrl}}"], "path": ["api", "v1", "deals"]},
+            "description": "Uses the same Idempotency-Key for replay protection. Change it for a new logical request. This request creates real Odoo test data if successful."
+          },
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('Successful create or replay', function () { pm.expect([200, 201]).to.include(pm.response.code); });", "pm.test('Response includes Contact and Deal IDs', function () { const j = pm.response.json(); pm.expect(j.contact_id).to.be.a('number'); pm.expect(j.deal_id).to.be.a('number'); });"]}}]
+        }
+      ]
+    },
+    {
+      "name": "HubSpot Webhook",
+      "item": [
+        {
+          "name": "Send Signed Contact Creation Event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "X-HubSpot-Signature-v3", "value": "{{hubspotSignature}}"},
+              {"key": "X-HubSpot-Request-Timestamp", "value": "{{hubspotTimestamp}}"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"eventId\": \"{{hubspotEventId}}\",\n    \"subscriptionId\": 999999,\n    \"portalId\": \"{{hubspotPortalId}}\",\n    \"appId\": 999999,\n    \"occurredAt\": {{hubspotOccurredAt}},\n    \"subscriptionType\": \"contact.creation\",\n    \"attemptNumber\": 0,\n    \"objectId\": \"{{hubspotContactId}}\",\n    \"changeFlag\": \"CREATED\",\n    \"changeSource\": \"POSTMAN_TEST\",\n    \"sourceId\": \"postman-synthetic-test\"\n  }\n]",
+              "options": {"raw": {"language": "json"}}
+            },
+            "url": {"raw": "{{baseUrl}}/hubspot/webhook", "host": ["{{baseUrl}}"], "path": ["hubspot", "webhook"]},
+            "description": "Pre-request script signs the fully substituted request body using hubspotWebhookClientSecret and hubspotWebhookPublicUrl. The public URL must exactly match HUBSPOT_WEBHOOK_PUBLIC_URL in the API environment. This creates a real queue event and invokes the Worker. Use an existing test Contact ID."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('hubspotWebhookClientSecret');",
+                  "const publicUrl = pm.environment.get('hubspotWebhookPublicUrl');",
+                  "if (!secret || secret.startsWith('REPLACE_')) throw new Error('Set hubspotWebhookClientSecret in the Local environment.');",
+                  "if (!publicUrl || publicUrl.includes('your-public-domain.example')) throw new Error('Set hubspotWebhookPublicUrl to the exact HUBSPOT_WEBHOOK_PUBLIC_URL configured by the API.');",
+                  "const contactId = pm.environment.get('hubspotContactId');",
+                  "const portalId = pm.environment.get('hubspotPortalId');",
+                  "if (!contactId || contactId.startsWith('REPLACE_') || !/^\\d+$/.test(contactId)) throw new Error('Set a valid existing numeric HubSpot Contact ID.');",
+                  "if (!portalId || portalId.startsWith('REPLACE_')) throw new Error('Set hubspotPortalId.');",
+                  "const eventId = Date.now().toString();",
+                  "const occurredAt = Date.now().toString();",
+                  "pm.environment.set('hubspotEventId', eventId);",
+                  "pm.environment.set('hubspotOccurredAt', occurredAt);",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw || '');",
+                  "const timestamp = Date.now().toString();",
+                  "const source = pm.request.method.toUpperCase() + publicUrl + raw + timestamp;",
+                  "const digest = CryptoJS.HmacSHA256(source, secret);",
+                  "const signature = CryptoJS.enc.Base64.stringify(digest);",
+                  "pm.environment.set('hubspotTimestamp', timestamp);",
+                  "pm.environment.set('hubspotSignature', signature);",
+                  "pm.request.headers.upsert({ key: 'X-HubSpot-Signature-v3', value: signature });",
+                  "pm.request.headers.upsert({ key: 'X-HubSpot-Request-Timestamp', value: timestamp });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Webhook accepted', function () { pm.response.to.have.status(202); });",
+                  "pm.test('One event received', function () { pm.expect(pm.response.json().received_events).to.eql(1); });",
+                  "console.log('Synthetic HubSpot event ID:', pm.environment.get('hubspotEventId'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

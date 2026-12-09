@@ -1,0 +1,124 @@
+services:
+  api:
+    build: .
+    container_name: saigon-trade-middleware-api
+    ports:
+      - "8080:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      HUBSPOT_TEST_PORTAL_ID: ${HUBSPOT_TEST_PORTAL_ID:-}
+      HUBSPOT_TEST_CONTACT_ID: ${HUBSPOT_TEST_CONTACT_ID:-}
+      HUBSPOT_TEST_EVENT_ID: ${HUBSPOT_TEST_EVENT_ID:-}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+
+      ODOO_URL: ${ODOO_URL:?ODOO_URL is required}
+      ODOO_DB: ${ODOO_DB:?ODOO_DB is required}
+      ODOO_TIMEOUT_SECONDS: ${ODOO_TIMEOUT_SECONDS:-15}
+      ODOO_API_KEY_FILE: /run/secrets/odoo_api_key
+
+      MIDDLEWARE_API_KEY_FILE: /run/secrets/middleware_client_api_key
+
+      HUBSPOT_ACCESS_TOKEN_FILE: /run/secrets/hubspot_access_token
+      HUBSPOT_CLIENT_SECRET_FILE: /run/secrets/hubspot_client_secret
+      HUBSPOT_WEBHOOK_PUBLIC_URL: ${HUBSPOT_WEBHOOK_PUBLIC_URL:?HUBSPOT_WEBHOOK_PUBLIC_URL is required}
+      HUBSPOT_API_VERSION: ${HUBSPOT_API_VERSION:-2026-09}
+
+      GOOGLE_CREDENTIALS_FILE: /run/secrets/google_service_account
+      GOOGLE_SHEET_ID: ${GOOGLE_SHEET_ID:?GOOGLE_SHEET_ID is required}
+
+    secrets:
+      - odoo_api_key
+      - middleware_client_api_key
+      - hubspot_access_token
+      - hubspot_client_secret
+      - google_service_account
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+  worker:
+    build: .
+    container_name: saigon-trade-middleware-worker
+
+    command: ["python", "-m", "app.workers.main"]
+
+    environment:
+      HUBSPOT_TEST_PORTAL_ID: ${HUBSPOT_TEST_PORTAL_ID:-}
+      HUBSPOT_TEST_CONTACT_ID: ${HUBSPOT_TEST_CONTACT_ID:-}
+      HUBSPOT_TEST_EVENT_ID: ${HUBSPOT_TEST_EVENT_ID:-}
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+
+      ODOO_URL: ${ODOO_URL:?ODOO_URL is required}
+      ODOO_DB: ${ODOO_DB:?ODOO_DB is required}
+      ODOO_TIMEOUT_SECONDS: ${ODOO_TIMEOUT_SECONDS:-15}
+      ODOO_API_KEY_FILE: /run/secrets/odoo_api_key
+
+      HUBSPOT_ACCESS_TOKEN_FILE: /run/secrets/hubspot_access_token
+      HUBSPOT_API_VERSION: ${HUBSPOT_API_VERSION:-2026-09}
+
+      GOOGLE_CREDENTIALS_FILE: /run/secrets/google_service_account
+      GOOGLE_SHEET_ID: ${GOOGLE_SHEET_ID:?GOOGLE_SHEET_ID is required}
+
+      WORKER_ID: ${WORKER_ID:-saigon-trade-worker-1}
+      WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-2}
+      WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-1}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-5}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-300}
+
+    secrets:
+      - odoo_api_key
+      - hubspot_access_token
+      - google_service_account
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  db:
+    image: postgres:16-alpine
+    container_name: saigon-trade-middleware-db
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+
+    volumes:
+      - middleware_pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+volumes:
+  middleware_pgdata:
+
+secrets:
+  odoo_api_key:
+    file: ./.secrets/odoo_api_key
+
+  middleware_client_api_key:
+    file: ./.secrets/middleware_client_api_key
+
+  hubspot_access_token:
+    file: ./.secrets/hubspot_access_token
+
+  hubspot_client_secret:
+    file: ./.secrets/hubspot_client_secret
+
+  google_service_account:
+    file: ./.secrets/google_service_account.json

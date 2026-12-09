@@ -1,0 +1,31 @@
+﻿
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Secrets
+.secrets/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
+*.log
+
+# Database backups
+*.dump
+*.backup
+*.sql
+
+# OS and IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,27 @@
+﻿
+# Environment and secrets
+.env
+.env.*
+.secrets/
+
+# Git
+.git/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Logs and backups
+*.log
+*.dump
+*.backup
+*.sql
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
